@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Chess vs AI</title>
+<style>
+  body {
+    background:#222;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    height:100vh;
+    color:white;
+    font-family:sans-serif;
+  }
+  #board {
+    display:grid;
+    grid-template-columns:repeat(8,60px);
+    border:4px solid white;
+  }
+  .square {
+    width:60px;
+    height:60px;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    font-size:36px;
+    cursor:pointer;
+  }
+  .light { background:#eee; color:black; }
+  .dark { background:#777; color:black; }
+  .selected { outline:3px solid red; }
+</style>
+</head>
+<body>
+
+<div id="board"></div>
+
+<script>
+const boardEl = document.getElementById("board");
+
+const symbols = {
+  P:"♙",R:"♖",N:"♘",B:"♗",Q:"♕",K:"♔",
+  p:"♟",r:"♜",n:"♞",b:"♝",q:"♛",k:"♚"
+};
+
+// YOUR VALUES
+const pieceValue = {
+  p: 2,
+  r: 10,
+  b: 10,
+  n: 12,
+  q: 25,
+  k: 50
+};
+
+let board = [
+  "rnbqkbnr",
+  "pppppppp",
+  "........",
+  "........",
+  "........",
+  "........",
+  "PPPPPPPP",
+  "RNBQKBNR"
+].map(r => r.split(""));
+
+let selected = null;
+let turn = "white";
+let lastAiMove = null;
+
+/* ================= RENDER ================= */
+function draw(){
+  boardEl.innerHTML="";
+  for(let y=0;y<8;y++){
+    for(let x=0;x<8;x++){
+      const d=document.createElement("div");
+      d.className="square "+((x+y)%2?"dark":"light");
+      if(selected && selected.x===x && selected.y===y) d.classList.add("selected");
+      if(board[y][x]!=".") d.textContent=symbols[board[y][x]];
+      d.onclick=()=>clickSquare(x,y);
+      boardEl.appendChild(d);
+    }
+  }
+}
+
+/* ================= CLICK ================= */
+function clickSquare(x,y){
+  if(turn!=="white") return;
+  const p = board[y][x];
+
+  if(selected){
+    if(isLegalMove(selected.x,selected.y,x,y,true)){
+      makeMove(selected.x,selected.y,x,y);
+      selected=null;
+      turn="black";
+      draw();
+      setTimeout(aiMove,200);
+    } else selected=null;
+  } else if(p!=="." && p===p.toUpperCase()){
+    selected={x,y};
+  }
+  draw();
+}
+
+/* ================= HELPERS ================= */
+function makeMove(x1,y1,x2,y2){
+  board[y2][x2]=board[y1][x1];
+  board[y1][x1]=".";
+}
+
+function cloneBoard(){
+  return board.map(r=>r.slice());
+}
+
+function sameColor(p1,p2){
+  if(p1==="."||p2===".") return false;
+  return (p1===p1.toUpperCase()) === (p2===p2.toUpperCase());
+}
+
+function isPathClear(x1,y1,x2,y2){
+  const dx=Math.sign(x2-x1), dy=Math.sign(y2-y1);
+  let x=x1+dx, y=y1+dy;
+  while(x!==x2||y!==y2){
+    if(board[y][x]!==".") return false;
+    x+=dx; y+=dy;
+  }
+  return true;
+}
+
+/* ================= MOVE RULES ================= */
+function isLegalMove(x1,y1,x2,y2,checkKing){
+  const p=board[y1][x1];
+  if(p===".") return false;
+  const target=board[y2][x2];
+  const isWhite=p===p.toUpperCase();
+  if(sameColor(p,target)) return false;
+
+  const dx=x2-x1, dy=y2-y1;
+  const adx=Math.abs(dx), ady=Math.abs(dy);
+  let ok=false;
+
+  switch(p.toLowerCase()){
+    case "p":{
+      const dir=isWhite?-1:1;
+      const start=isWhite?6:1;
+      if(dx===0 && dy===dir && target===".") ok=true;
+      if(dx===0 && dy===2*dir && y1===start && target==="." && board[y1+dir][x1]===".") ok=true;
+      if(adx===1 && dy===dir && target!==".") ok=true;
+      break;
+    }
+    case "r": ok=(dx===0||dy===0)&&isPathClear(x1,y1,x2,y2); break;
+    case "b": ok=adx===ady&&isPathClear(x1,y1,x2,y2); break;
+    case "q": ok=(dx===0||dy===0||adx===ady)&&isPathClear(x1,y1,x2,y2); break;
+    case "n": ok=adx*ady===2; break;
+    case "k": ok=adx<=1&&ady<=1; break;
+  }
+  if(!ok) return false;
+
+  if(checkKing){
+    const save=cloneBoard();
+    makeMove(x1,y1,x2,y2);
+    const bad=isKingInCheck(isWhite);
+    board=save;
+    return !bad;
+  }
+  return true;
+}
+
+/* ================= CHECK ================= */
+function isKingInCheck(isWhite){
+  let kx,ky;
+  for(let y=0;y<8;y++)
+    for(let x=0;x<8;x++)
+      if(board[y][x]===(isWhite?"K":"k")){kx=x;ky=y;}
+  for(let y=0;y<8;y++)
+    for(let x=0;x<8;x++){
+      const p=board[y][x];
+      if(p!=="."&&(p===p.toUpperCase())!==isWhite)
+        if(isLegalMove(x,y,kx,ky,false)) return true;
+    }
+  return false;
+}
+
+/* ================= EVAL ================= */
+function evaluateBoard(){
+  let s=0;
+  for(let y=0;y<8;y++)
+    for(let x=0;x<8;x++){
+      const p=board[y][x];
+      if(p!=="."){
+        const v=pieceValue[p.toLowerCase()]||0;
+        s+=(p===p.toLowerCase()?v:-v);
+      }
+    }
+  return s;
+}
+
+/* ================= AI ================= */
+function aiMove(){
+  let moves=[];
+  for(let y=0;y<8;y++)
+    for(let x=0;x<8;x++){
+      if(board[y][x]===board[y][x].toLowerCase() && board[y][x]!=="."){
+        for(let y2=0;y2<8;y2++)
+          for(let x2=0;x2<8;x2++)
+            if(isLegalMove(x,y,x2,y2,true))
+              moves.push({x,y,x2,y2});
+      }
+    }
+
+  let best=-Infinity, bestMove=null;
+
+  for(const m of moves){
+    // prevent repeating move
+    if(lastAiMove &&
+       m.x===lastAiMove.x2 && m.y===lastAiMove.y2 &&
+       m.x2===lastAiMove.x && m.y2===lastAiMove.y) continue;
+
+    const save=cloneBoard();
+    makeMove(m.x,m.y,m.x2,m.y2);
+
+    // simulate player's best reply
+    let worst=Infinity;
+    for(let y=0;y<8;y++)
+      for(let x=0;x<8;x++)
+        if(board[y][x]===board[y][x].toUpperCase() && board[y][x]!=="."){
+          for(let y2=0;y2<8;y2++)
+            for(let x2=0;x2<8;x2++)
+              if(isLegalMove(x,y,x2,y2,true)){
+                const save2=cloneBoard();
+                makeMove(x,y,x2,y2);
+                worst=Math.min(worst,evaluateBoard());
+                board=save2;
+              }
+        }
+
+    board=save;
+    if(worst>best){
+      best=worst;
+      bestMove=m;
+    }
+  }
+
+  lastAiMove=bestMove;
+  makeMove(bestMove.x,bestMove.y,bestMove.x2,bestMove.y2);
+  turn="white";
+  draw();
+}
+
+/* ================= START ================= */
+draw();
+</script>
+
+</body>
+</html>
